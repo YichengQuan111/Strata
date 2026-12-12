@@ -12,7 +12,7 @@ import urllib.request
 
 import psutil
 
-from paths import ROOT, PORT, LOGS, CONTROL
+from paths import MODEL_DIR, ROOT, PORT, LOGS, CONTROL
 
 BASE_URL = f"http://127.0.0.1:{PORT}"
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -66,7 +66,7 @@ def find_strata_proc() -> psutil.Process | None:
         if (
             "--serve" in args
             and "--native" in args
-            and str(ROOT / "models" / "ud-q4_k_m" / "trunk40-UD-Q4_K_M.gguf") in args
+            and str(MODEL_DIR / "trunk40-UD-Q4_K_M.gguf") in args
         ):
             return p
     return None
@@ -309,7 +309,7 @@ def verify() -> int:
         log(f"Vision passed ({t_vis:.2f}s, usage={r_vis['usage']}): {ans_vis}")
 
         # 5. ~129,000-token long-context retrieval
-        tok = load_pack_tokenizer(ROOT / "models" / "ud-q4_k_m" / "pack" / "tokenizer")
+        tok = load_pack_tokenizer(MODEL_DIR / "pack" / "tokenizer")
         prefix = "The access code is STRATA-59317. Retain this code for the question at the end.\n"
         record = "A public archive stores observations on mountains, rivers, seasons and birds.\n"
         suffix = (

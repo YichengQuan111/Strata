@@ -15,7 +15,11 @@ ENGINE = Path(os.getenv("Q4_ENGINE", RELEASE_ENGINE / "strata.exe")).resolve()
 VISION_EXE = Path(
     os.getenv("Q4_VISION", RELEASE_ENGINE / "strata-vision.exe")
 ).resolve()
-MODEL_DIR = ROOT / "models" / "ud-q4_k_m"
+MODEL_PATH_FILE = ROOT / "data" / "ud-q4_k_m" / "model-dir.txt"
+_model_dir = os.getenv("Q4_MODEL_DIR")
+if not _model_dir and MODEL_PATH_FILE.is_file():
+    _model_dir = MODEL_PATH_FILE.read_text(encoding="utf-8-sig").strip()
+MODEL_DIR = Path(_model_dir).resolve() if _model_dir else ROOT / "models" / "ud-q4_k_m"
 STATE = WORK / "data"
 LOGS = WORK / "logs"
 CONFIG = STATE / "strata-qwen4-ud-q4_k_m.json"

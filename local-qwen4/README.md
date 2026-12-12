@@ -6,6 +6,8 @@ This directory keeps the Windows launch configuration, checks and previous measu
 
 Use PowerShell in this directory. This is an overlay for an existing local deployment. By default it reads the sibling Qwen4_35B_A3B directory. Set Q4_HOME to choose a different root with the same layout. The deployment supplies runtime/control, runtime/components, models/ud-q4_k_m (shards, trunk, expert pack, tokenizer, profile, MTP, mmproj), and downloads/vision-smoke.png. Model weights and binaries are external. Generated configs, benchmark outputs and logs stay in the ignored work directory.
 
+To store weights separately, put the absolute path of the directory containing the GGUF files, pack and MTP data in data/ud-q4_k_m/model-dir.txt under the deployment root. Q4_MODEL_DIR overrides this file. Without either setting, the launcher uses models/ud-q4_k_m under the deployment root. The runtime and downloads stay under the deployment root.
+
 ~~~powershell
 .\start.cmd --prepare
 .\start.cmd
