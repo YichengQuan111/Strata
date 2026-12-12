@@ -1,0 +1,14 @@
+{
+  "usage": {
+    "prompt_tokens": 523768,
+    "completion_tokens": 512,
+    "total_tokens": 524280,
+    "prompt_tokens_details": {
+      "cached_tokens": 516045
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "sample": "# Comprehensive Indexing and Retrieval Strategy for High-Volume Repetitive Records\n\n## Executive Summary\n\nThe dataset provided consists of a massive archive of highly repetitive records (numbered 0000"
+}

@@ -1,0 +1,5 @@
+work/
+__pycache__/
+*.pyc
+*.local.cmd
+*.local.ps1
