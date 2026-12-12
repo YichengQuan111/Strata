@@ -311,10 +311,13 @@ private:
     int tasks_ = 0;
     void worker(int id);
     void drain(int id, ExpertScratch& scratch, uint32_t epoch);
-    /// per_worker: one task per worker, task j on worker j (the static slices), none on the host
+    /// per_worker: task j on worker j. A participating host computes its own rows outside the worker count.
     void run_phase(int mode, int n_tasks, bool per_worker = false);
     void prefetch_task(int j);
     void native_rows(int e, int r0, int r1);
+    int static_cut(int rows, int worker) const;
+    void static_rows(int worker);
+    bool hybrid_rows_ = false;
     bool static_slices_ = false;
     bool per_worker_ = false;      // this batch's tasks are per worker (written before the publish, read after it)
     bool pf_inflight_ = false;     // a prefetch batch was published and has not been waited for (host only)

@@ -1052,6 +1052,18 @@ ExpertPool::ExpertPool(int n_workers, bool pin, bool host_works, PoolAffinity af
     }
     g_numa_plan = std::move(plan);
     g_numa_owner = this;
+#if defined(_WIN32) && defined(STRATA_Q4_OPT)
+    // detect_cpu_topology(All) orders physical cores by EfficiencyClass on Windows.
+    // The first performance core runs the host, then the workers start at the second.
+    if (pin && host_works_ && !explicit_cores_ && affinity == PoolAffinity::All && topo_.is_hybrid &&
+        env_off && numa_n_ == 0 && topo_.host_core >= 0 && n_ >= topo_.p_cores && n_ <= (int) topo_.worker_cores.size()) {
+        const char* w = std::getenv("STRATA_Q4_HYBRID_ROWS");
+        hybrid_rows_ = w && std::strcmp(w, "1") == 0;
+        if (hybrid_rows_)
+            std::fprintf(stderr, "strata cpu pool: hybrid static rows available, %d P (including host), %d E, 2:1\n",
+                         topo_.p_cores, n_ + 1 - topo_.p_cores);
+    }
+#endif
     threads_.reserve((size_t) n_);
     for (int i = 0; i < n_; ++i) {
         const int core = pin ? (i < (int) topo_.worker_cores.size() ? topo_.worker_cores[(size_t) i] : -1) : -1;
@@ -1388,18 +1400,31 @@ void ExpertPool::native_rows(int e, int r0, int r1) {
     }
 }
 
+// Cut before worker j. In a hybrid phase the host owns slice -1. Never split a dot product.
+int ExpertPool::static_cut(int rows, int j) const {
+    if (!hybrid_rows_) return (int) ((int64_t) rows * j / n_);
+    // Give each P core two shares and each E core one. Use the same cut on both
+    // sides of each boundary, including for widths that do not divide evenly.
+    const int p = topo_.p_cores;
+    const int units = n_ + 1 + p;
+    const int before = j + 1 + (std::min)(j + 1, p);
+    return (int) ((int64_t) rows * before / units);
+}
+
+void ExpertPool::static_rows(int id) {
+    const int per = mode_ == 5 ? (int) nfmt_->n_ff : (int) nfmt_->n_embd;
+    const int r0 = static_cut(per, id), r1 = static_cut(per, id + 1);
+    const int nb = (int) (mrows_ / per);
+    if (r1 > r0)
+        for (int e = 0; e < nb; ++e) native_rows(e, r0, r1);
+}
+
 void ExpertPool::drain(int id, ExpertScratch& scratch, uint32_t epoch) {
-    if (per_worker_) {   // task j on worker j, once per batch; the host has none (it never calls this for such a batch)
+    if (per_worker_) {   // task j on worker j, once per batch
         if (id < 0 || id >= n_) return;
         wstate_[(size_t) id].store(id, std::memory_order_relaxed);
         if (mode_ == 9) prefetch_task(id);
-        else {
-            const int per = mode_ == 5 ? (int) nfmt_->n_ff : (int) nfmt_->n_embd;
-            const int r0 = (int) ((int64_t) per * id / n_), r1 = (int) ((int64_t) per * (id + 1) / n_);
-            const int nb = (int) (mrows_ / per);
-            if (r1 > r0)
-                for (int e = 0; e < nb; ++e) native_rows(e, r0, r1);
-        }
+        else static_rows(id);
         done_.fetch_add(1, std::memory_order_release);
         return;
     }
@@ -1553,6 +1578,7 @@ void ExpertPool::run_phase(int mode, int n_tasks, bool per_worker) {
     if (dg) dg_pub_ns_.store(now_ns(), std::memory_order_relaxed);   // before the publish: the workers' wake starts here
     const uint32_t e = begin_batch(n_tasks);
     if (host_works_ && !per_worker) drain(-1, host_scratch_, e);
+    if (per_worker && hybrid_rows_) static_rows(-1);
     wait_done(n_tasks);
     const int64_t dg_c = dg ? now_ns() : 0;
     wait_parked("after a phase");
@@ -1797,11 +1823,10 @@ void ExpertPool::prefetch_task(int j) {
         picks[np++] = best;
         votes[(size_t) best] = 0;
     }
-    // 4. read this worker's slices of the picked blobs: the gate and up rows [ff*j/W, ff*(j+1)/W), the down rows
-    // [embd*j/W, embd*(j+1)/W) - exactly the rows the static phases give this worker
+    // 4. Fetch this worker's rows. The host stays free to drive the GPU during prefetch.
     const NativeFmt& f = q.fmt;
-    const int64_t g0 = f.n_ff * j / W, g1 = f.n_ff * (j + 1) / W;
-    const int64_t d0 = f.n_embd * j / W, d1 = f.n_embd * (j + 1) / W;
+    const int64_t g0 = static_cut((int) f.n_ff, j), g1 = static_cut((int) f.n_ff, j + 1);
+    const int64_t d0 = static_cut((int) f.n_embd, j), d1 = static_cut((int) f.n_embd, j + 1);
     uint64_t acc = 0;
     auto touch = [&](const uint8_t* a, size_t n) -> bool {
         for (size_t i = 0; i < n; i += 64) {

@@ -3,7 +3,7 @@
 // Q4_K gate/up (2560 -> 640) and Q5_1 / Q8_0 down (640 -> 2560) experts in one big arena, a layer call picks ~7-8 distinct experts of 1-3 tokens at random and
 // runs them through the pool's own run_split_multi_native (the engine's entry point), so every expert is a cold read like the engine's.  Modes:
 //   bwg_pool_bench [--workers 22] [--tasks 0] [--host 1] [--gu 12] [--down 7] [--arena-mb 6000] [--calls 3000] [--warm 300] [--distinct 7.7] [--thp 0|1]
-//                  [--nt1 0.78] [--seed 1] [--pin 1] [--sum 1]
+//                  [--nt1 0.78] [--seed 1] [--pin 1] [--sum 1] [--static]
 //   bwg_pool_bench --direct [--arena-mb N] [--calls N]      one thread, native_gu_rows + native_down_rows over whole experts (hot when the arena is small)
 // Prints ms per layer call (median, mean) and, with --sum, an FNV hash of the outputs of the first calls so two builds / switch settings can be compared bit for bit.
 #include "strata/kernels/cpu/expert.hpp"
@@ -54,21 +54,23 @@ size_t block_bytes(int type) {
         case 12: return 144;   // Q4_K
         case 13: return 176;   // Q5_K
         case 14: return 210;   // Q6_K
+        case 23: return 136;   // IQ4_XS
         case 7: return 24;     // Q5_1
         case 8: return 34;     // Q8_0
         case 6: return 22;     // Q5_0
         default: return 0;
     }
 }
-int block_values(int type) { return type == 12 || type == 13 || type == 14 ? 256 : 32; }
+int block_values(int type) { return type == 12 || type == 13 || type == 14 || type == 23 ? 256 : 32; }
 
-// scales / mins of every block get small finite f16 values (0x2e66 = ~0.1); the rest stays random
+// Scales / mins of every block get small finite f16 values. The rest stays random.
 void fix_scales(uint8_t* base, size_t rows, size_t row_bytes, int type, int n) {
     const size_t bb = block_bytes(type);
     const size_t nb = (size_t) n / block_values(type);
     for (size_t r = 0; r < rows; ++r)
         for (size_t k = 0; k < nb; ++k) {
             uint8_t* d = base + r * row_bytes + k * bb;
+            if (type == 14) d += bb - 2;   // Q6_K stores its f16 scale last
             d[0] = 0x8e; d[1] = 0x06;
             if (type == 12 || type == 13 || type == 7) { d[2] = 0x8e; d[3] = 0x06; }
         }
@@ -108,6 +110,7 @@ uint64_t fnv(const void* p, size_t n, uint64_t h) {
 
 int main(int argc, char** argv) {
     int readonly = 0, mt = 0, workers = 22, tasks = 0, host = 1, gu = 12, down = 7, calls = 3000, warm = 300, thp = 0, pin = 1, direct = 0, sum = 0;
+    bool static_slices = false;
     double arena_mb = 6000, distinct = 7.7, nt1 = 0.78, spread = 6.0;
     uint64_t seed = 1;
     for (int i = 1; i < argc; ++i) {
@@ -128,6 +131,7 @@ int main(int argc, char** argv) {
         else if (a == "--seed") seed = (uint64_t) std::atoll(val());
         else if (a == "--pin") pin = std::atoi(val());
         else if (a == "--sum") sum = std::atoi(val());
+        else if (a == "--static") static_slices = true;
         else if (a == "--direct") direct = 1;
         else if (a == "--mt") mt = std::atoi(val());
         else if (a == "--readonly") readonly = std::atoi(val());
@@ -260,6 +264,7 @@ int main(int argc, char** argv) {
     }
 
     cpu::ExpertPool pool(workers, pin != 0, host != 0, cpu::PoolAffinity::All, tasks);
+    if (static_slices) pool.set_static_slices(true);
     std::fprintf(stderr, "%s\n", pool.placement_line().c_str());
     const int maxn = cpu::ExpertPool::kMaxSplitMulti;
     std::vector<cpu::ExpertJobMulti> jobs((size_t) maxn);
