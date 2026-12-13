@@ -53,7 +53,7 @@ def benchprompt(n=245):
 def run(tag, opts):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", tag):
         raise ValueError("Invalid test name")
-    if any(p.name().lower() == "strata.exe" for p in psutil.process_iter(["name"])):
+    if any((p.info["name"] or "").lower() == "strata.exe" for p in psutil.process_iter(["name"])):
         raise RuntimeError("Stop the current Strata instance before benchmarking.")
     work.mkdir(exist_ok=True, parents=True)
     subprocess.run([sys.executable, str(HERE / "launch.py"), "--prepare"], check=True)
@@ -155,6 +155,7 @@ def run(tag, opts):
             stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
+    recorder = None
     try:
         for i in range(150):
             if p.poll() is not None:
@@ -174,6 +175,10 @@ def run(tag, opts):
         print(
             "RAM free", round(psutil.virtual_memory().available / 2**30, 2), flush=True
         )
+        if os.getenv("Q4_BENCH_RECORD") == "1":
+            from bench_record import Recorder
+
+            recorder = Recorder(p, log, cfg)
         tasks = [
             ("只回答数字，17+25等于多少？", 131072),
             (benchprompt(opts.get("rows", 245)), opts.get("n", 96)),
@@ -190,6 +195,8 @@ def run(tag, opts):
                 )
             )
         for prompt, n in tasks[: opts.get("count", 4)]:
+            if recorder:
+                recorder.begin()
             start = time.monotonic()
             response = api(
                 "/v1/chat/completions",
@@ -202,6 +209,8 @@ def run(tag, opts):
                 ),
                 timeout=opts.get("timeout", 450),
             )
+            if recorder:
+                recorder.finish(start, response, api("/metrics")["requests"][0])
             print(
                 round(time.monotonic() - start, 2),
                 response["usage"]["prompt_tokens"],
@@ -218,15 +227,30 @@ def run(tag, opts):
                 flush=True,
             )
     finally:
+        # The Windows job can still be releasing CUDA allocations after Control exits.
+        children = []
         if p.poll() is None:
+            try:
+                children = psutil.Process(p.pid).children(recursive=True)
+            except psutil.NoSuchProcess:
+                pass
             p.terminate()
             p.wait(10)
+        if recorder:
+            recorder.close()
+        _, alive = psutil.wait_procs(children, timeout=45)
+        if alive:
+            raise TimeoutError(f"Benchmark children still running: {alive}")
         time.sleep(2)
 
 
 if __name__ == "__main__":
-    if sys.argv[1:] in (["--compare"], ["--tuned"], ["--smoke"]):
+    if sys.argv[1:] in (["--compare"], ["--tuned"], ["--smoke"], ["--sustained"]):
         stamp = time.strftime("%Y%m%d_%H%M%S")
+        if sys.argv[1] == "--sustained":
+            # The exact same warm-up and first prompt as --tuned, with a longer natural answer.
+            run(stamp + "_1270_sustained_mtp", dict(tuned=True, rows=1270, n=1024, count=2))
+            sys.exit(0)
         if sys.argv[1] == "--smoke":
             run(stamp + "_smoke", dict(tuned=True, rows=20, n=32))
             sys.exit(0)
@@ -237,7 +261,7 @@ if __name__ == "__main__":
             run(f"{stamp}_{rows}_mtp", dict(**common, tuned=True))
         sys.exit(0)
     if len(sys.argv) < 2:
-        raise SystemExit("Use --tuned, --compare, --smoke or NAME=JSON")
+        raise SystemExit("Use --tuned, --sustained, --compare, --smoke or NAME=JSON")
     for case in sys.argv[1:]:
         tag, _, params = case.partition("=")
         run(tag, json.loads(params or "{}"))
