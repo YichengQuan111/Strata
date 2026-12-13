@@ -63,6 +63,15 @@ documented in [docs/SOURCE_INSTALL.md](docs/SOURCE_INSTALL.md). Those wrappers e
 released app. Do not tell an app user to find a `.bat` file.
 Source setup does not make an unsupported model or backend compatible. Strata's MCP server ([docs/MCP_SERVER.md](docs/MCP_SERVER.md)) offers the same steps as tools.
 
+## Git-only requests
+
+- When the user asks for `git commit`, `git push` or `git merge`, perform only the operations they request.
+  Limit Git checks to what is needed to identify the changes and target branches and verify the result.
+- Unless the user explicitly asks, do not edit source files, build or rebuild, run tests (including
+  `python tools/check`), install dependencies or investigate unrelated issues. This rule takes precedence
+  over the general pre-merge checks below.
+- If a merge conflict or another blocker occurs, stop, explain the blocker and wait for the user's instructions.
+
 ## Working on the code
 
 - How the engine works, every measured number, the API and all settings: [docs/DETAILS.md](docs/DETAILS.md) and
@@ -74,8 +83,9 @@ Source setup does not make an unsupported model or backend compatible. Strata's 
 - Tests: the Terminal and Control tests are in `terminal/tests/terminal` (`python -m pytest terminal/tests/terminal`). The app's UI
   tests run with `npm test` in `app/host`. Setup's own tests run without a GPU or downloads:
   `python tools/test_setup_<name>.py` (for example `terminal/tools/test_setup_amd.py`, `terminal/tools/test_setup_choices.py`).
-- **Before a merge run the whole check, not the folder you changed:** `python tools/check` (the steps GitHub's "Checks" workflow runs; `--list`
-  names them, `--only STEP` runs one). It covers `terminal/tests` (py-tests), `terminal/serve` (py-serve), `terminal/tools` and `tools`
+- **Except for [Git-only requests](#git-only-requests), run the full `python tools/check` before merging.**
+  It runs the steps in GitHub's "Checks" workflow. Use `--list` to list them or `--only STEP` to run one.
+  It covers `terminal/tests` (py-tests), `terminal/serve` (py-serve), `terminal/tools` and `tools`
   (py-tools), the host's typecheck, tests and build, the config snapshot, the docs checks and the CPU CMake preset. A change to a switch or a
   default (a model's release, a table, a source) moves tests in all of those folders: running only `terminal/tests/terminal` let a red check
   through for weeks. See [CONTRIBUTING.md](.github/CONTRIBUTING.md#run-the-whole-check-before-you-merge) for the Windows and macOS side.
