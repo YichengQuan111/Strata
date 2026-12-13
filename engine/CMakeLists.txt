@@ -576,6 +576,10 @@ if(STRATA_BUILD_TESTS)
   target_include_directories(loan_rules_test PRIVATE include)
   add_test(NAME loan_rules_test COMMAND loan_rules_test)
 
+  add_executable(loan_backup_test tests/prefill/loan_backup_test.cpp)
+  target_include_directories(loan_backup_test PRIVATE include)
+  add_test(NAME loan_backup_test COMMAND loan_backup_test)
+
   # how a long prompt segment is cut into chunks: equal chunks, ceil(tokens / chunk) of them, on one GPU in a build without MMQ (header-only rule, no GPU)
   add_executable(equal_cut_rule_test tests/prefill/equal_cut_rule_test.cpp)
   target_include_directories(equal_cut_rule_test PRIVATE include)

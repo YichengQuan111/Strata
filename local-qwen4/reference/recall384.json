@@ -1,0 +1,17 @@
+{
+  "elapsed_s": 186.96,
+  "usage": {
+    "prompt_tokens": 393208,
+    "completion_tokens": 9,
+    "total_tokens": 393217,
+    "prompt_tokens_details": {
+      "cached_tokens": 0
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "finish": "stop",
+  "sample": "ORBIT-73519",
+  "passed": true
+}

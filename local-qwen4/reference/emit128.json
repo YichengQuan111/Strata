@@ -1,0 +1,17 @@
+{
+  "elapsed_s": 1083.81,
+  "usage": {
+    "prompt_tokens": 393208,
+    "completion_tokens": 131072,
+    "total_tokens": 524280,
+    "prompt_tokens_details": {
+      "cached_tokens": 376832
+    },
+    "completion_tokens_details": {
+      "reasoning_tokens": 0
+    }
+  },
+  "finish": "length",
+  "sample": " A B A B A B A B A B A B A B A B A B A B A B A B A B A B A B A B A B A B A B A B",
+  "passed": true
+}

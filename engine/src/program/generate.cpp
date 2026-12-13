@@ -22502,17 +22502,25 @@ int main(int argc, char** argv) {
                 if (p.cache != nullptr && p.first_now >= 0 && !p.cache->scrub_loan_boundary(p.first_now, e)) return false;
 #if defined(STRATA_HAVE_Q4S)
                 const auto& rlay = strata::kernels::cpu::expert_layout();
+#endif
                 for (const auto& [i, slot] : p.lent) {   // D-4: queued, one wait (STRATA_REFILL_BLOCKING=1: each)
+#if defined(_WIN32) && defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP)
+                    // A Q4S-capable binary also serves GGUF. Only the GGUF source can have a saved loan.
+                    if (const auto* saved = p.sp->loan_blob((size_t) i)) {
+                        const auto bytes = strata::kernels::cpu::expert_layout().blob_bytes(i / g.n_expert);
+                        if (!p.cache->fill_slot_queued(slot, saved, e, bytes)) return false;
+                        host_res[(size_t) i] = slot;
+                        continue;
+                    }
+#endif
                     strata::core::BlobPart parts[3];
+#if defined(STRATA_HAVE_Q4S)
                     const bool want_parts = rlay.sk || (refill_parts && !refill_blocking());
+#else
+                    const bool want_parts = refill_parts && !refill_blocking();
+#endif
                     const int np = want_parts ? srcp->blob_parts(i / g.n_expert, i % g.n_expert, parts) : 0;
                     if (np > 0) {   // the GGUF read in place (or Q4S header+body): pieces go straight to the slot
-#else
-                for (const auto& [i, slot] : p.lent) {   // D-4: queued, one wait (STRATA_REFILL_BLOCKING=1: each)
-                    strata::core::BlobPart parts[3];
-                    const int np = refill_parts && !refill_blocking() ? srcp->blob_parts(i / g.n_expert, i % g.n_expert, parts) : 0;
-                    if (np > 0) {   // the GGUF read in place: the tensors' pieces go from the mapping to the slot, no assembled copy
-#endif
                         if (!p.cache->fill_slot_queued_parts(slot, parts, np, e)) return false;
                         host_res[(size_t) i] = slot;
                         continue;
@@ -22534,6 +22542,9 @@ int main(int argc, char** argv) {
             auto refill_wait = [&](PfPart& p, std::string& e) -> bool {
                 const strata::core::OnDevice on(p.dev);
                 if (!p.cache->sync_queued(e)) return false;
+#if defined(_WIN32) && defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP)
+                p.sp->release_loan();
+#endif
 #if defined(_WIN32)
                 // The copies have landed: the file pages touched by the loan need not stay in the working set.
                 for (const auto& [i, slot] : p.lent)
@@ -22707,6 +22718,17 @@ int main(int argc, char** argv) {
                                          (long long) need_p, (long long) (p.cache->slots() - p.first));
                         first = (int32_t) (p.cache->slots() - need_p);
                     }
+#if defined(_WIN32) && defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP)
+                    // Take the snapshot before the first possible write to the lent slots.
+                    static const bool save_slots = [] {
+                        const char* v = std::getenv("STRATA_Q4_LOAN_BACKUP");
+                        return v && std::strcmp(v, "1") == 0;
+                    }();
+                    if (save_slots && o.batch == 0 && pf_parts.size() == 1 && !multi_gpu && !peer.valid() &&
+                        !o.prefill_head_alias && !refill_blocking() && !refill_parts && p.ses == &ss &&
+                        p.cache == &xcache && srcp == &src && src.complement_ready() && tokens > want_p &&
+                        !p.sp->save_loan(first, std::max(n, (int64_t) live.size()), e)) return false;
+#endif
                     if (want_p != p.sp->chunk() || first != p.first_now || (tail_p >= 0 && tail_p != p.sp->layout_tail())) {
                         const auto t_rl = Clock::now();
                         if (!p.sp->relayout(want_p, p.cache->device_slot(first), part_bytes(p, first), e, tail_p)) return false;

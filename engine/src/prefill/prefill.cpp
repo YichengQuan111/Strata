@@ -1,6 +1,9 @@
 // src/prefill/prefill.cpp - see include/strata/prefill/prefill.hpp.
 #include "strata/kernels/fused_gr.hpp"
 #include "strata/prefill/prefill.hpp"
+#if defined(_WIN32) && defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP)
+#include "strata/prefill/loan_backup.hpp"
+#endif
 #include "strata/core/tap_plan.hpp"
 #include "strata/prefill/lm_walk_rule.hpp"
 #include "strata/prefill/copy_events.hpp"
@@ -1624,6 +1627,10 @@ struct PrefillWarmer {
 };
 
 struct Prefill::Impl {
+#if defined(_WIN32) && defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP)
+    std::vector<const uint8_t*> backup;
+    std::vector<loan_backup::Copy> backup_copies;
+#endif
     const core::WeightTable* wt = nullptr;
     const core::ModelGeometry* g = nullptr;
     core::SessionState* ss = nullptr;
@@ -3190,6 +3197,73 @@ bool Prefill::carve(size_t T, void* alloc) {
     }
     return ok;
 }
+
+#if defined(_WIN32) && defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP)
+bool Prefill::save_loan(int32_t first, int64_t live, std::string& err) {
+    Impl& m = *impl_;
+    if (!m.backup.empty()) { err = "prefill: previous loan still active"; return false; }
+    if (!m.borrowed || m.borrow_spill || !m.cache || !m.ss || !m.host_res || !m.src ||
+        first < 0 || first >= m.cache->slots() || m.cache->slots() > INT32_MAX) return true;
+    const auto s = core::qsa_shapes(*m.g);
+    const auto& ss = *m.ss;
+    if (!ss.qsa_states || live < 0 || live >= ss.max_cells || m.T_max >= ss.max_cells - live) return true;
+    // Reserve a full extra chunk beyond both the old session and this prompt.
+    // Decode starts only after refill and release. No K/V pointer or page mapping changes.
+    const size_t keep = (size_t) ((live + m.T_max + s.page_size - 1) / s.page_size);
+    const size_t page = (size_t) s.page_size * s.n_head_kv * s.head_dim;
+    std::vector<loan_backup::Region> regions;
+    for (int64_t j = 0; j < ss.qsa_alloc; ++j) {
+        const auto& st = ss.qsa_states[ss.qsa_ord0 + j];
+        if (st.kv_mode != 1 || !st.kv_int8 || st.kv_q4 || st.kv_hybrid || st.max_cells != ss.max_cells ||
+            st.n_pages <= 0) return true;
+        for (const auto* pool : {st.host.k_q, st.host.v_q})
+            if (!loan_backup::append_tail(regions, st.host_cpu_base, st.host_device_base, st.host_allocation_bytes,
+                                          pool, (size_t) st.n_pages, keep, page)) return true;
+    }
+    std::vector<loan_backup::Copy> copies;
+    std::vector<const uint8_t*> slots;
+    if (!loan_backup::plan(regions, first, (int32_t) m.cache->slots(),
+                           [&](int32_t i) { return (size_t) m.cache->bytes_of(i); }, copies, slots)) return true;
+
+    // Snapshot the lookup before the caller marks these experts non-resident.
+    std::vector<const uint8_t*> by_expert((size_t) (m.g->n_layers * m.g->n_expert), nullptr);
+    for (size_t i = 0; i < by_expert.size(); ++i) {
+        const int32_t slot = m.host_res[i];
+        if (slot < first) continue;
+        if ((size_t) slot >= slots.size()) return true;
+        by_expert[i] = slots[(size_t) slot];
+    }
+    const auto start = Clock::now();
+    size_t bytes = 0;
+    cudaError_t rc = cudaStreamSynchronize(m.cs);
+    for (const auto& copy : copies) {
+        if (rc != cudaSuccess) break;
+        rc = cudaMemcpyAsync(copy.host, m.cache->device_slot(copy.first), copy.bytes, cudaMemcpyDeviceToHost, m.copy);
+        bytes += copy.bytes;
+    }
+    const auto done = cudaStreamSynchronize(m.copy);
+    if (rc != cudaSuccess || done != cudaSuccess) {
+        err = std::string("prefill: saving lent slots: ") + cudaGetErrorString(rc != cudaSuccess ? rc : done);
+        return false;
+    }
+    m.backup.swap(by_expert);
+    m.backup_copies.swap(copies);
+    std::fprintf(stderr, "strata prefill: saved %lld lent slots (%zu MiB) in unused host KV pages in %.1f ms\n",
+                 (long long) m.cache->slots() - first, bytes >> 20, ms_since(start));
+    return true;
+}
+
+const uint8_t* Prefill::loan_blob(size_t i) const {
+    return impl_ && i < impl_->backup.size() ? impl_->backup[i] : nullptr;
+}
+
+void Prefill::release_loan() {
+    if (!impl_) return;
+    impl_->backup.clear();
+    for (const auto& copy : impl_->backup_copies) std::memset(copy.host, 0, copy.bytes);
+    impl_->backup_copies.clear();
+}
+#endif
 
 bool Prefill::relayout(int64_t chunk, void* borrow, uint64_t borrow_bytes, std::string& err, int64_t tail) {
     Impl& m = *impl_;
@@ -5081,6 +5155,11 @@ bool Prefill::run_impl(const int64_t* tokens, int64_t n, int64_t pos0, std::stri
                     if (m.pp && m.pp->peer && m.pp->peer->has(l, e)) continue;   // multi-GPU: computed on (or read from) the peer
                     int job = -1;
                     const uint8_t* b = nullptr;
+#if defined(_WIN32) && defined(STRATA_Q4_OPT) && !defined(STRATA_USE_HIP)
+                    if (!m.backup.empty() && (b = loan_blob((size_t) l * m.g->n_expert + e)) != nullptr) {
+                        // The saved slot is already contiguous and pinned. No staging job.
+                    } else
+#endif
                     if (m.src->transient(l, e)) {   // CS-T: copied by the source into the stager's buffer
                         job = (int) js.size();
 #if defined(STRATA_HAVE_Q4S)

@@ -63353,6 +63353,39 @@
    "retired_in": ""
   },
   {
+   "name": "STRATA_Q4_HYBRID_ROWS",
+   "backends": [
+    "cpu"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/kernels/cpu/pool.cpp",
+     "line": 1060,
+     "backend": "cpu",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "off",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": "4bbefa3de9",
+   "first_date": "2026-12-12",
+   "since": null,
+   "last_commit": "4bbefa3de9",
+   "last_date": "2026-12-12",
+   "status": "research",
+   "owner": "q4lite",
+   "note": "Windows Q4 experiment. Set to 1 to let the host share static expert rows with pinned workers on hybrid CPUs. A performance core takes twice the rows of an efficiency core. Off by default.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
    "name": "STRATA_Q4_LAZY_MODULES",
    "backends": [
     "cuda-hip"
@@ -63382,6 +63415,39 @@
    "status": "opt-in",
    "owner": "q4lite",
    "note": "strata-q4-lite CUDA: set to keep CUDA's lazy kernel-module loading; by default main() sets CUDA_MODULE_LOADING=EAGER (unless the user set it), which removes ~80 ms of first-use loading from the first prompt batches.",
+   "retire_after": "",
+   "retired_in": ""
+  },
+  {
+   "name": "STRATA_Q4_LOAN_BACKUP",
+   "backends": [
+    "cuda"
+   ],
+   "reads": [
+    {
+     "file": "engine/src/program/generate.cpp",
+     "line": 22724,
+     "backend": "cuda",
+     "fn": "getenv"
+    }
+   ],
+   "parse": "flag",
+   "default_state": "off",
+   "code_default": null,
+   "engine_sets": [],
+   "engine_defaults": [],
+   "launch_files": [],
+   "launch_sets": [],
+   "launch_reads": [],
+   "doc_mentions": [],
+   "first_commit": "f393ffdb6f",
+   "first_date": "2026-12-12",
+   "since": null,
+   "last_commit": "f393ffdb6f",
+   "last_date": "2026-12-12",
+   "status": "research",
+   "owner": "q4lite",
+   "note": "Windows CUDA Q4 experiment for one session on a single GPU. Set to 1 to back up lent expert slots in unused streamed INT8 KV pages during prefill when all slots fit. Off by default.",
    "retire_after": "",
    "retired_in": ""
   },

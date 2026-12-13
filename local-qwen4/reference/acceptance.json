@@ -1,0 +1,100 @@
+{
+  "model": "qwen4-35b-a3b-abliterated-ud-q4_k_m",
+  "api": "http://127.0.0.1:8084/v1",
+  "chat_ui": "http://127.0.0.1:8084/",
+  "context_length": 524288,
+  "output_limit": 131072,
+  "drafting": "mtp",
+  "kv": "int8",
+  "kv_resident": 32768,
+  "ple_io": "direct",
+  "vram_experts": 2495,
+  "ram_experts": 7453,
+  "total_experts": 10240,
+  "file_experts": 292,
+  "ram_expert_gib": 13.64,
+  "lendable_slots_in_ram": null,
+  "zh_math": {
+    "elapsed_s": 0.69,
+    "usage": {
+      "prompt_tokens": 34,
+      "completion_tokens": 3,
+      "total_tokens": 37,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "answer": "84"
+  },
+  "zh_qa": {
+    "elapsed_s": 2.02,
+    "usage": {
+      "prompt_tokens": 37,
+      "completion_tokens": 86,
+      "total_tokens": 123,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "answer": "混合专家（Mixture of Experts, MoE）模型是一种神经网络架构，其核心思想是包含多个\"专家\"子网络和一个门控（路由）网络，对于每个输入，门控网络只选择少数几个专家来处理，而非激活全部参数。这种稀疏激活机制使模型能够在大幅增加总参数容量（从而提升表达能力）的同时，保持较低的计算成本，因为每次推理只用到部分参数。"
+  },
+  "vision": {
+    "elapsed_s": 3.78,
+    "usage": {
+      "prompt_tokens": 85,
+      "completion_tokens": 2,
+      "total_tokens": 87,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "answer": "红色"
+  },
+  "long_context": {
+    "elapsed_s": 62.36,
+    "usage": {
+      "prompt_tokens": 129214,
+      "completion_tokens": 9,
+      "total_tokens": 129223,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      },
+      "completion_tokens_details": {
+        "reasoning_tokens": 0
+      }
+    },
+    "answer": "STRATA-59317",
+    "strata_read_ops": 1390,
+    "strata_read_bytes": 6353808
+  },
+  "total_test_io": {
+    "read_ops": 4198,
+    "read_bytes": 18511886
+  },
+  "peaks": {
+    "system_ram_used_gib": 31.58,
+    "strata_rss_gib": 18.77,
+    "strata_vms_gib": 34.47,
+    "gpu_vram_used_mib": 10252
+  },
+  "totals_after": {
+    "since": 1797057112.7406821,
+    "requests": 11,
+    "prompt_tokens": 1963970,
+    "reused": 1269709,
+    "output_tokens": 132728,
+    "prompt_ms": 393788.9,
+    "decode_ms": 1091865.7,
+    "drafts_offered": 88631,
+    "drafts_accepted": 88414
+  }
+}
